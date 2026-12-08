@@ -6,6 +6,7 @@ A browser-based tool that lets an operations manager **generate, validate, edit 
 
 > The goal is to solve the *scheduling problem*, not to digitise a spreadsheet. Roster generation is done by an optimisation model; correctness is judged by a **separate, independent validator**; every conflict is flagged, explained and comes with candidate resolutions.
 
+DEMO: https://drive.google.com/drive/folders/1HINvDWIrXwmJwo6THF_hyA9CUagld_Od?usp=sharing
 ---
 
 ## Contents
