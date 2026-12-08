@@ -6,7 +6,6 @@ A browser-based tool that lets an operations manager **generate, validate, edit 
 
 > The goal is to solve the *scheduling problem*, not to digitise a spreadsheet. Roster generation is done by an optimisation model; correctness is judged by a **separate, independent validator**; every conflict is flagged, explained and comes with candidate resolutions.
 
-DEMO: https://drive.google.com/drive/folders/1HINvDWIrXwmJwo6THF_hyA9CUagld_Od?usp=sharing
 ---
 
 ## Contents
@@ -100,6 +99,8 @@ The root `Dockerfile` builds the React app and serves it from FastAPI, so **one 
 ---
 
 ## 3. Demo walkthrough (for the 3–5 minute video)
+
+DEMO: https://drive.google.com/drive/folders/1HINvDWIrXwmJwo6THF_hyA9CUagld_Od?usp=sharing
 
 The sample month is the month after the day you first start the app (e.g. January 2027). Everything below is already in the seed data.
 
