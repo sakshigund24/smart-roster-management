@@ -9,24 +9,42 @@ A browser-based tool that lets an operations manager **generate, validate, edit 
 ---
 
 ## Contents
-1. [Quick start](#1-quick-start) · 2. [Deploy a public URL](#2-deploy-a-public-url) · 3. [Demo walkthrough](#3-demo-walkthrough-for-the-3-5-minute-video) · 4. [Architecture](#4-architecture) · 5. [Rules & assumptions](#5-rules--assumptions) · 6. [Sample data](#6-sample-data) · 7. [Feature map vs. the brief](#7-feature-map-vs-the-brief) · 8. [Tell us how you think](#8-tell-us-how-you-think) · 9. [Tests](#9-tests) · 10. [API](#10-api) · 11. [Submission checklist](#11-submission-checklist)
+
+1. [Quick start](#1-quick-start)
+2. [Deploy a public URL](#2-deploy-a-public-url)
+3. [Demo walkthrough](#3-demo-walkthrough-for-the-3-5-minute-video)
+4. [Architecture](#4-architecture)
+5. [Rules & assumptions](#5-rules--assumptions)
+6. [Sample data](#6-sample-data)
+7. [Feature map vs. the brief](#7-feature-map-vs-the-brief)
+8. [Tell us how you think](#8-tell-us-how-you-think)
+9. [Tests](#9-tests)
+10. [API](#10-api)
+11. [Submission checklist](#11-submission-checklist)
+12. [Update](#10b-update-regenerate-minimal-change-compare-change-workflow)
 
 ---
 
 ## 1. Quick start
 
 ### Option A — Docker (recommended, one command)
+
 Requires Docker + Docker Compose.
+
 ```bash
 docker compose up --build
 ```
+
 Open **http://localhost:8080** (UI) · API docs at **http://localhost:8000/docs**.
+
 PostgreSQL starts automatically; the sample dataset is loaded on first start (`AUTO_SEED=true`).
 
 ### Option B — Run locally without Docker
+
 Prerequisites: **Python 3.11+**, **Node 18+**, **PostgreSQL 14+**.
 
 **1. Database**
+
 ```bash
 # create a database and user (psql as a superuser)
 psql -c "CREATE USER roster WITH PASSWORD 'roster';"
@@ -34,6 +52,7 @@ psql -c "CREATE DATABASE roster OWNER roster;"
 ```
 
 **2. Backend**
+
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -41,9 +60,11 @@ pip install -r requirements.txt
 cp .env.example .env                                      # edit DATABASE_URL if needed
 uvicorn app.main:app --reload --port 8000
 ```
+
 Tables are created and the sample data is seeded automatically on first start.
 
 **3. Frontend** (new terminal)
+
 ```bash
 cd frontend
 npm install
@@ -51,6 +72,7 @@ npm run dev                                               # http://localhost:517
 ```
 
 ### Environment variables (`.env.example`)
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | `postgresql+psycopg://roster:roster@localhost:5432/roster` | `postgres://` / `postgresql://` URLs from hosts are auto-converted |
@@ -78,38 +100,40 @@ The root `Dockerfile` builds the React app and serves it from FastAPI, so **one 
 
 ## 3. Demo walkthrough (for the 3–5 minute video)
 
-The sample month is **the month after the day you first start the app** (e.g. January 2027). Everything below is already in the seed data.
+The sample month is the month after the day you first start the app (e.g. January 2027). Everything below is already in the seed data.
 
-1. **Generate** — *Roster* tab → *Generate roster*. CP-SAT builds a month for 36 people in well under a second. Header shows solver status, coverage %, errors/warnings.
-2. **Different views** — switch *Company → Pod → Brand → Process → Employee*. In Brand/Process views the red/green rows show `covered/required` for every day, so you can see at a glance whether a brand's operating requirement is met. Sundays/holidays are shaded; 365-day brands (e.g. *Glowkart*) show coverage on Sundays and public holidays, Sunday-off brands show `·` (not operating).
-3. **Conflict detection** — pick brand **GreenLeaf Tea**: a single-resource brand whose only employee (Rahul) has approved leave → 2 red *No coverage* gaps with the cause spelled out. The roster is **not** silently "fixed" or wrongly generated; click **Find resolutions** to see same-pod cross-cover options (adds a BACKUP assignment) and why other people cannot help.
-4. **Manual edit + validation** — click any cell, choose a status: the dialog shows the **validated impact before applying** ("errors 2 → 3, new gap in …"). Applied edits are *locked* (blue dot) and survive regeneration.
-5. **Publish gate** — try *Publish…*: blocked while errors remain; you may override with a note that goes into the audit log.
-6. **Handle a change** (the key scenario) — *Handle a change* tab → **Aarav Mehta** (sole employee of 365-day brand *Glowkart*, backup floater Manish) unavailable **9–10 Jan** → *Analyse impact*. The app flags the new gap on Sunday 10 Jan, proposes *"Manish works Sunday and moves his off to Friday"* (fully resolves, no side effects) and shows an automatic **minimal-change re-plan** (2 cells change, nobody else is touched). Choose *Record absence & auto re-plan*.
-7. **Setup** — add a brand / process / employee / assignment / coverage rule / holiday in *Setup*; the roster is marked *stale* and *Re-solve with minimal changes* absorbs the change. No code changes needed.
-8. **Extras** — *Compare plans* (balanced vs preference-first vs fairness-first), *CSV export*, *Activity* feed (audit log + "published roster changed" notifications).
+1. **Generate** – Roster tab → **Regenerate**. CP-SAT builds the month for 36 people. A window lists every cell that changed; the cards show coverage %, conflicts and the status chip (OPTIMAL / FEASIBLE / INFEASIBLE).
+2. **Different views** – switch Company → Pod → Brand → Process → Employee. Brand and Process views show covered/required for every day, so you can see if a brand's requirement is met.
+3. **Conflict detection** – pick brand **GreenLeaf Tea**: its only employee (Rahul) is on approved leave → red NO COVERAGE gaps with the cause. Click **Find resolutions** to see validated backup options, and the blocked ones with the reason.
+4. **Handle a change** – Handle a change tab → pick **Aarav Mehta**, 9–10 Jan, Approved leave → **Analyse impact** (nothing is saved). Choose a backup or the automatic re-plan, then **Accept & save**. Reject discards it.
+5. **Manual edit** – click any cell, choose a status, tick lock → **Apply & lock** (shown with 🔒). Locked cells survive regeneration; **Unlock cell** releases them.
+6. **Minimal-change and Compare plans** – Minimal-change re-solves only what is affected; Compare plans shows alternative rosters side by side and lets you select one.
+7. **Publish gate** – **Publish…** is blocked while errors remain (an override needs a note).
+8. **Extras** – CSV export (grid or detailed), version History, Activity log, and Setup for adding brands, processes, employees and assignments without code changes.
 
 ---
 
 ## 4. Architecture
 
-```
+```text
 React + Tailwind (Vite)  ──HTTP/JSON──►  FastAPI  ──SQLAlchemy──►  PostgreSQL
  Roster · Handle a change · Setup          │
                                            ▼
-                                  engine/ (pure Python, no DB)
+                                   engine/ (pure Python, no DB)
               context ──► solver (CP-SAT)      generates a roster
                       ├─► allocation           who covers which process on a day
                       ├─► validator            independent hard/soft rule checker
-                      ├─► suggest              resolution options for a gap
-                      └─► impact               what-if for an availability change
+                      ├─► suggest               resolution options for a gap
+                      └─► impact                what-if for an availability change
 ```
-* `backend/app/models.py` – relational model. `seed.py` – sample data. `services/roster_service.py` – DB ⇄ engine glue.
-* The **engine never touches the database**: it works on an in-memory snapshot (`Ctx`), which makes it unit-testable and fast to run what-ifs on.
-* The UI is a thin client: all rules live in the backend, so UI and API can never disagree about validity.
+
+- `backend/app/models.py` – relational model. `seed.py` – sample data. `services/roster_service.py` – DB ⇄ engine glue.
+- The **engine never touches the database**: it works on an in-memory snapshot (`Ctx`), which makes it unit-testable and fast to run what-ifs on.
+- The UI is a thin client: all rules live in the backend, so UI and API can never disagree about validity.
 
 ### Data model
-```
+
+```text
 Pod ─< Employee ─< Assignment >─ Process >─ Brand           Holiday
         │            (PRIMARY | BACKUP,       └─< CoverageOverride (weekday / date → min staff)
         │             allocation %)
@@ -133,12 +157,13 @@ Roster ─< RosterEntry (employee × date → WORK | OFF | HOL | LEAVE | COMP, l
 Minimum staffing: `min_coverage` per process + *Coverage rules* by weekday or specific date (date > weekday > default).
 
 **Mandatory (hard) constraints**
-* Approved leave / comp-off → not working · manager-locked cells are respected
-* Weekly rest: each Mon–Sun block has at most `7 − weekly_offs` working days (pro-rated for partial weeks at month edges)
-* Max consecutive working days (default 6)
-* Fixed weekly-off weekday of an employee
-* An employee is only rostered on days when at least one of their processes operates (employees with no assignments, e.g. pod leads, follow Mon–Sat excl. holidays)
-* Capacity: one working person can serve at most `max_concurrent_brands` brands per day
+
+- Approved leave / comp-off → not working · manager-locked cells are respected
+- Weekly rest: each Mon–Sun block has at most `7 − weekly_offs` working days (pro-rated for partial weeks at month edges)
+- Max consecutive working days (default 6)
+- Fixed weekly-off weekday of an employee
+- An employee is only rostered on days when at least one of their processes operates (employees with no assignments, e.g. pod leads, follow Mon–Sat excl. holidays)
+- Capacity: one working person can serve at most `max_concurrent_brands` brands per day
 
 **Client coverage** is *modelled as the highest-priority objective* (penalty 10 000 per missing person-slot) instead of a hard constraint — see Q5 for why.
 
@@ -149,12 +174,14 @@ Minimum staffing: `min_coverage` per process + *Coverage rules* by weekday or sp
 ---
 
 ## 6. Sample data
+
 36 employees · 20 brands · 39 processes · 4 pods (each with a lead).
-* **16 of 20 brands (80%) have one dedicated employee** handling all their processes (1–3 processes each).
-* **4 brands have 2–3 employees**, with split processes (CS / ACC / NDR) *and* overlapping ones (e.g. Lumina: two people share CS and two share NDR; Verdant: three share CS with 2 required on Sundays).
-* Mixed calendars across brands *and* inside one brand (e.g. CS 365 days while ACC is Mon–Sat).
-* **5 floater employees** are BACKUP resources for single-resource brands that run 7 days a week — a lone employee physically cannot cover 365 days with weekly offs, so the model makes that explicit (and flags brands that lack a backup via the `NO_BACKUP` warning).
-* Fixed weekly offs, preferred off days, planned leaves, a comp-off, a pending request, and one deliberate unresolvable gap (GreenLeaf Tea) so conflict detection is visible immediately.
+
+- **16 of 20 brands (80%) have one dedicated employee** handling all their processes (1–3 processes each).
+- **4 brands have 2–3 employees**, with split processes (CS / ACC / NDR) *and* overlapping ones (e.g. Lumina: two people share CS and two share NDR; Verdant: three share CS with 2 required on Sundays).
+- Mixed calendars across brands *and* inside one brand (e.g. CS 365 days while ACC is Mon–Sat).
+- **5 floater employees** are BACKUP resources for single-resource brands that run 7 days a week — a lone employee physically cannot cover 365 days with weekly offs, so the model makes that explicit (and flags brands that lack a backup via the `NO_BACKUP` warning).
+- Fixed weekly offs, preferred off days, planned leaves, a comp-off, a pending request, and one deliberate unresolvable gap (GreenLeaf Tea) so conflict detection is visible immediately.
 
 ---
 
@@ -206,6 +233,7 @@ Coverage is not a hard constraint because an impossible month would otherwise si
 ### 6. What did you automate, and what stays under human control? Why?
 
 **Automated:**
+
 - Generating the roster.
 - Validating every edit.
 - Finding and testing backup options.
@@ -214,6 +242,7 @@ Coverage is not a hard constraint because an impossible month would otherwise si
 - Recording an activity history.
 
 **Manager-controlled:**
+
 - Approving leave.
 - Choosing a backup.
 - Locking cells.
@@ -225,6 +254,7 @@ Rosters affect employees and client commitments, and the manager knows things th
 ### 7. If the company doubled its team and brands, what would you change?
 
 The solver already handles the current team size in seconds. To support further growth, I would:
+
 - Split the solving process by pod and run those parts in parallel.
 - Run roster generation as a background job with a progress indicator.
 - Validate only the days that change.
@@ -242,17 +272,38 @@ The solver already handles the current team size in seconds. To support further 
 ---
 
 ## 9. Tests
+
 ```bash
 cd backend
 pip install -r requirements.txt
-pytest -q          # 17 tests: engine guarantees + API flows (runs on SQLite; the code is DB-agnostic)
+pytest -q          # 40 tests: engine guarantees + API flows (runs on SQLite; the code is DB-agnostic)
 ```
+
 What is covered: sample-data shape (≥30 employees, 80 % single-resource brands), solver never violates hard rules, calendars respected, 365-day coverage incl. Sundays, peak-day overrides, locks survive regeneration, validator catches manual breakage, unresolvable gap flagged with cross-cover suggestion, CRUD, edit dry-run, publish gate, impact/apply-change, export and plan comparison. The application itself was also exercised end-to-end against PostgreSQL 16.
 
-## 10. API
-Interactive docs: `/docs`. Main endpoints: `POST /api/rosters/generate` · `GET /api/rosters/by-month/{y}/{m}` · `POST /api/rosters/{id}/edit` (`dry_run`) · `GET /api/rosters/{id}/suggestions` · `POST /api/rosters/{id}/impact` · `POST /api/rosters/{id}/apply-change` · `POST /api/rosters/{id}/publish` · `POST /api/rosters/compare` · `GET /api/rosters/{id}/export.csv` · CRUD under `/api/{employees,pods,brands,processes,assignments,coverage-overrides,holidays,leaves}` · `GET /api/activity`.
+---
 
-## 12. Update — regenerate, minimal change, compare, change workflow
+## 10. API
+
+Interactive docs: `/docs`.
+
+Main endpoints:
+
+- `POST /api/rosters/generate`
+- `GET /api/rosters/by-month/{y}/{m}`
+- `POST /api/rosters/{id}/edit` (`dry_run`)
+- `GET /api/rosters/{id}/suggestions`
+- `POST /api/rosters/{id}/impact`
+- `POST /api/rosters/{id}/apply-change`
+- `POST /api/rosters/{id}/publish`
+- `POST /api/rosters/compare`
+- `GET /api/rosters/{id}/export.csv`
+- CRUD under `/api/{employees,pods,brands,processes,assignments,coverage-overrides,holidays,leaves}`
+- `GET /api/activity`
+
+---
+
+## 10b. Update — regenerate, minimal change, compare, change workflow
 
 **Run (unchanged):** backend `cd backend && pip install -r requirements.txt && uvicorn app.main:app --port 8000`; frontend `cd frontend && npm install && npm run dev` (or `npm run build`, served by the backend). Existing databases are migrated automatically on start (`ensure_schema()` adds `rosters.version` and the `roster_versions` table; no data is lost). Tests: `cd backend && pytest -q`.
 
@@ -260,7 +311,13 @@ Interactive docs: `/docs`. Main endpoints: `POST /api/rosters/generate` · `GET 
 
 **New/changed endpoints** (see `/docs`): `POST /api/rosters/generate` (`vary`, `keep_locks`, returns `diff`), `POST /api/rosters/{id}/minimal-change`, `POST /api/rosters/compare` + `POST /api/rosters/adopt`, `POST /api/rosters/{id}/impact`, `POST /api/rosters/{id}/apply-change`, `POST /api/rosters/{id}/edits` (lock/unlock), `GET /api/rosters/{id}/versions`, `GET /api/rosters/{id}/export.csv?layout=wide|long`, publish with `override`, `POST /api/assignments/bulk-brand`. Actor is taken from the `X-Actor` header.
 
-## 11. Submission checklist
-Send to **ozair.shaikh@datastraw.in, aryan.jaiswal@datastraw.in** (CC **talent@datastraw**), subject `Smart Roster Management System Assignment - [Your Full Name]`, including: application URL · GitHub repository · working LinkedIn URL · approach note.
+---
 
-> **Approach note (2–3 sentences, edit freely):** I modelled demand (process operating calendars + coverage rules) separately from supply (employees, leave, rest rules, backup assignments) and generate the roster with an OR-Tools CP-SAT model in which client coverage outranks preferences but never overrides weekly-off or leave entitlements. An independent validator re-checks every roster and manual edit, flags each gap with its cause, and a suggestion/impact engine proposes swaps, backups and minimal-change re-plans when availability changes. The result is a FastAPI + PostgreSQL + React/Tailwind app with 36 sample employees across 20 brands that never silently produces an invalid roster.
+## 11. Submission checklist
+
+Send to **ozair.shaikh@datastraw.in, aryan.jaiswal@datastraw.in** (CC **talent@datastraw.in**), subject `Smart Roster Management System Assignment - [Your Full Name]`, including:
+
+- Application URL
+- GitHub repository
+- Working LinkedIn URL
+- Approach note
