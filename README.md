@@ -175,31 +175,69 @@ Minimum staffing: `min_coverage` per process + *Coverage rules* by weekday or sp
 
 ---
 
-## 8. Tell us how you think
+## 8. Tell Us How You Think
 
-**1. How did you model employees, brands, processes, pods and their relationships?**
-A *brand* owns *processes* (CS, ACC, NDR, Retention…). The unit of demand is the **process-day**: each process has an operating calendar, a default minimum coverage and optional weekday/date overrides. The unit of supply is the **employee**, who belongs to a *pod* (whose lead is itself an employee) and has personal rules (weekly offs, max consecutive days, fixed/preferred off days, brand capacity per day). They are linked through **Assignments** (employee ↔ process, `PRIMARY`/`BACKUP`, allocation %). Many-to-many assignments make single-brand people, shared processes and cross-brand floaters the same mechanism. Leaves, holidays and roster entries hang off employees/dates. Keeping *operating calendar* (client side) apart from *employee schedule* (person side) is the core modelling decision — the roster is where they meet.
+### 1. How did you model employees, brands, processes, pods, and their relationships?
 
-**2. How does the system generate a roster and determine whether it satisfies the constraints?**
-Generation is a **CP-SAT optimisation**: a boolean `works[e,d]` per employee-day, plus `serves[e,d,brand]` to attribute capacity. Hard rules (leave, locks, weekly rest, consecutive days, fixed offs, non-operating days, brand capacity) are constraints; client coverage is a shortfall variable with a very high penalty; preferences, fairness and stability are small penalties. Satisfaction is then determined by a **separate validator** that re-derives everything from the final cells only (it does not trust the solver): weekly-rest and consecutive-day rules per employee, leave/fixed-off violations, and — for each process-day — a small allocation problem that decides who actually covers what. The same validator checks manual edits. The test-suite asserts that solver output never contains hard-rule violations.
+A brand has processes, such as Customer Support or Abandoned Cart. Each process has its own working days and the minimum number of people it needs. Employees belong to a pod, and each pod has a lead. An assignment links an employee to a process as either primary or backup, and one employee can have many assignments. I kept the client's working calendar separate from the employee's own schedule. The roster is where the two meet.
 
-**3. How did you handle single-resource vs multi-employee brands?**
-They are the same model, which is the point. A single-resource brand has one `PRIMARY` assignment on all of its processes; the coverage maths immediately shows that a 7-day process with one person *must* have a gap on their weekly off, so the validator raises `NO_BACKUP` up front and the seed adds floater `BACKUP` resources (capacity of one brand per day) for the 365-day single-resource brands. Multi-employee brands split processes or share a process; headcount requirements (e.g. 2 on Mondays) make the solver stagger weekly offs so that someone is always in. The "one person covers all processes of a brand" semantics comes from attributing capacity to *brands* rather than processes.
+### 2. How does your system generate a roster and check that the rules are met?
 
-**4. What happens when an employee who manages all processes for a brand is unavailable on a required working day?**
-The validator raises a `NO_COVERAGE` error for each affected process-day with the cause spelled out ("Rahul is on approved leave; no assigned resource is available"). *Find resolutions* then searches, in order: assigned backups/primaries who are off that day → same-pod employees (proposing a new BACKUP assignment). For each candidate it checks weekly-off/consecutive-day rules; if working that day would break the rest rule it proposes a **swap** (move their off to a day in the same week where they are not needed and no new gap appears). Each option states whether it fully resolves the gap and what side-effects it has; options that cannot work are listed with the reason. If nothing works, the gap stays flagged and publishing needs an explicit override.
+A Google OR-Tools solver decides who works each day. It must follow the hard rules: approved leave, weekly offs, a limit on consecutive working days, and locked cells. It also tries to cover every client slot and follows employee preferences wherever possible. A separate validator then checks the finished roster from scratch and lists every problem. Manual edits go through the same validator.
 
-**5. How does the system handle conflicting requirements or insufficient staffing?**
-Coverage is *not* a hard constraint on purpose: if it were, an impossible month would just return "infeasible" and the manager would learn nothing. Instead the solver maximises coverage and the validator lists the exact uncovered slots with causes. Priority order: **(1)** legal/contractual hard rules (weekly rest, leave) → **(2)** client coverage → **(3)** preferences/fairness/stability. Hence a required coverage day beats a preferred off day, but never beats an employee's weekly-off entitlement or approved leave — those conflicts surface as coverage gaps for a human to decide. Structural problems are reported even before solving (`NO_ASSIGNED_RESOURCE`, `INSUFFICIENT_HEADCOUNT`, `NO_BACKUP`, `SHIFT_MISMATCH`). If locked cells make the rest rules infeasible, the solver falls back to a soft version and reports the violations rather than failing.
+### 3. How did you handle single-resource brands and brands with several employees?
 
-**6. What did you automate, and what is left under human control?**
-Automated: generating the month, validating every edit, finding and ranking resolutions, simulating a change, minimal-change re-planning, stale-roster detection, audit/notification feed. Human-controlled: approving leave, *choosing* a resolution (nothing is applied without a click), adding backup assignments, overriding the publish gate (with a recorded note) and publishing. Rosters affect people's lives and client contracts, and the data the system cannot know (who is willing to swap, informal agreements) lives with the manager — so the tool recommends and explains, and the human decides. Manual edits are locked so automation never silently undoes a decision.
+Both use the same model. A single-resource brand has one primary employee assigned to all its processes. If that brand operates 365 days, the tool identifies that one person cannot cover every day. The sample data adds backup floaters for those brands. A multi-employee brand can split processes between people or share them, and the solver distributes weekly offs so that someone is always available.
 
-**7. If the company doubled its team and brand count, what would you change?**
-The model is linear in employee-days, so 70–80 people × 31 days still solves in seconds; I'd add: decomposing the solve by connected components of the assignment graph (pods) and running them in parallel; moving generation to a background job queue with progress and a result cache; incremental validation (only re-validate affected days) and database indexes/pagination for entries; real shift/time-slot modelling; multi-tenant auth and roles (pod-lead approval stage before manager publish); previous-month carry-over for consecutive-day rules; and a load-test + solver-regression suite on synthetic large datasets.
+### 4. What happens when the one person who handles a whole brand is unavailable on a required day?
 
-**8. With one more week, what would I improve first?**
-(1) Carry-over from the previous month and proper multi-week rest rules (rolling 7-day windows). (2) A real approval workflow (pod-lead sign-off → manager publish) with email/Slack notifications on changes to a published roster. (3) Auto-awarding comp-offs when someone works a Sunday/holiday. (4) Multi-day swap suggestions (chains of 2–3 people) and an LLM-written plain-English explanation layer on top of the structured conflict data. (5) Authentication and per-pod permissions.
+The tool raises a red `NO_COVERAGE` error that identifies the brand, the day, and the reason. Find Resolutions then looks for available backups and same-pod employees, or suggests swapping someone's weekly off. Each option is tested first, and any option that could create another problem is shown as blocked with the reason. Unavailable employees are never suggested. If no safe option exists, the gap stays flagged for the manager.
+
+### 5. How does your system handle conflicting requirements or insufficient staffing?
+
+There is a clear priority order:
+
+1. Must-follow rules, such as approved leave and weekly rest.
+2. Client coverage.
+3. Employee preferences and fairness.
+
+Coverage is not a hard constraint because an impossible month would otherwise simply return no solution. Instead, the solver builds the best roster it can and lists exactly which slots remain uncovered. The manager can then review the gaps and decide what to do.
+
+### 6. What did you automate, and what stays under human control? Why?
+
+**Automated:**
+- Generating the roster.
+- Validating every edit.
+- Finding and testing backup options.
+- Recalculating affected schedules.
+- Comparing plans.
+- Recording an activity history.
+
+**Manager-controlled:**
+- Approving leave.
+- Choosing a backup.
+- Locking cells.
+- Publishing the roster.
+- Overriding the publish block.
+
+Rosters affect employees and client commitments, and the manager knows things the system cannot. So the tool recommends and explains, while the human makes the final decision.
+
+### 7. If the company doubled its team and brands, what would you change?
+
+The solver already handles the current team size in seconds. To support further growth, I would:
+- Split the solving process by pod and run those parts in parallel.
+- Run roster generation as a background job with a progress indicator.
+- Validate only the days that change.
+- Add database indexes and pagination.
+- Introduce user logins and different roles so pod leads can approve rosters before managers publish them.
+
+### 8. With one more week, what would you improve first?
+
+1. **Previous-month carry-over:** Carry the previous month's working streaks into the next month so the consecutive-working-days rule is accurate at the start of each month.
+2. **Approval workflow:** Add a proper approval process (pod lead approval followed by manager publishing) with email or Slack notifications.
+3. **Automatic comp-offs:** Award compensatory offs when someone works on a Sunday or holiday.
+4. **Multi-person swaps:** Suggest swaps involving two or three employees and add plain-English explanations of conflicts.
+5. **Authentication and permissions:** Introduce user logins and access permissions for each pod.
 
 ---
 
